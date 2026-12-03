@@ -1,10 +1,18 @@
+import { CLIENT_ID } from '../../../Config/config.service.js';
 import * as dbService from '../../DB/database.repository.js';
 import UserModel from '../../DB/Models/user.mode.js';
 import { hashEnum } from '../../Utils/Enums/security.enum.js';
-import { ConflictException, NotFoundException } from '../../Utils/Response/error.response.js';
+import { providerEnum } from '../../Utils/Enums/user.enum.js';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '../../Utils/Response/error.response.js';
 import successResponse from '../../Utils/Response/success.response.js';
 import { decrypt, encrypt } from '../../Utils/Security/encryption.security.js';
 import { compareHash, generateHash } from '../../Utils/Security/hash.security.js';
+import { generateToken, getNewLoginCredentials, verifyToken } from '../../Utils/Token/token.js';
+import { OAuth2Client } from 'google-auth-library';
 
 export const signup = async (req, res) => {
   const { username, email, password, phone, gender, role, DOB } = req.body;
@@ -36,8 +44,53 @@ export const login = async (req, res) => {
   });
   if (!isMatch) throw NotFoundException({ message: 'Invalid Credentials' });
   if (user.phone) user.phone = decrypt(user.phone);
+  const tokens = await getNewLoginCredentials(user);
   successResponse({
     res,
-    data: { user },
+    data: { tokens },
   });
+};
+export const refreshToken = async (req, res) => {
+  const tokens = await getNewLoginCredentials(req.user);
+  successResponse({ res, data: { tokens } });
+};
+
+async function verifyGoogleAccount({ idToken }) {
+  const client = new OAuth2Client();
+  const ticket = await client.verifyIdToken({
+    idToken,
+    audience: CLIENT_ID,
+  });
+  const payload = ticket.getPayload();
+  return payload;
+}
+
+export const loginWithGmail = async (req, res) => {
+  const { idToken } = req.body;
+  const { email, picture, given_name, family_name, email_verified } = await verifyGoogleAccount({
+    idToken,
+  });
+  if (!email_verified) throw BadRequestException({ message: 'Email Not Verified' });
+  const user = await dbService.findOne({ model: UserModel, filter: { email } });
+  if (user) {
+    if (user.provider === providerEnum.GOOGLE) {
+      const tokens = await getNewLoginCredentials(user);
+      successResponse({ res, data: { tokens } });
+    }
+  } else {
+    const newUser = await dbService.create({
+      model: UserModel,
+      data: [
+        {
+          firstName: given_name,
+          lastName: family_name,
+          email,
+          profilePic: picture,
+          provider: providerEnum.GOOGLE,
+        },
+      ],
+    });
+    const tokens = await getNewLoginCredentials(newUser);
+    successResponse({ res, statusCode: 201, data: { tokens } });
+  }
 };

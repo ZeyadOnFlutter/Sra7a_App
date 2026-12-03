@@ -10,3 +10,12 @@ export const providerEnum = {
   SYSTEM: 0,
   GOOGLE: 1,
 };
+
+export const signatureEnum = {
+  ADMIN: 1,
+  USER: 0,
+};
+export const tokenTypeEnum = {
+  ACCESS: 0,
+  REFRESH: 1,
+};

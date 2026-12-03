@@ -2,9 +2,9 @@ import connectDB from './DB/connection.js';
 import { authRouter, messageRouter, userRouter } from './Modules/index.js';
 import { BadRequestException, globalErrorHandler } from './Utils/Response/error.response.js';
 import successResponse from './Utils/Response/success.response.js';
-
+import cors from 'cors';
 const bootstrap = async (app, express) => {
-  app.use(express.json());
+  app.use(express.json(), cors());
 
   await connectDB();
 
