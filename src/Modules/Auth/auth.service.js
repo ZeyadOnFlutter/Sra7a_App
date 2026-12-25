@@ -1,8 +1,10 @@
 import { CLIENT_ID } from '../../../Config/config.service.js';
 import * as dbService from '../../DB/database.repository.js';
 import UserModel from '../../DB/Models/user.mode.js';
+import generateOtp from '../../Utils/Email/otp.js';
 import { hashEnum } from '../../Utils/Enums/security.enum.js';
 import { providerEnum } from '../../Utils/Enums/user.enum.js';
+import { emailEvent } from '../../Utils/Events/email.event.js';
 import {
   BadRequestException,
   ConflictException,
@@ -11,7 +13,7 @@ import {
 import successResponse from '../../Utils/Response/success.response.js';
 import { decrypt, encrypt } from '../../Utils/Security/encryption.security.js';
 import { compareHash, generateHash } from '../../Utils/Security/hash.security.js';
-import { generateToken, getNewLoginCredentials, verifyToken } from '../../Utils/Token/token.js';
+import { getNewLoginCredentials } from '../../Utils/Token/token.js';
 import { OAuth2Client } from 'google-auth-library';
 
 export const signup = async (req, res) => {
@@ -21,9 +23,30 @@ export const signup = async (req, res) => {
   if (user) throw ConflictException({ message: 'User Already Exists' });
   const hashedPassword = await generateHash({ plainText: password, algorithm: hashEnum.Bcrypt });
   const encryptedPhone = encrypt(phone);
+  const otp = generateOtp();
+  const hashedOtp = await generateHash({
+    plainText: JSON.stringify(otp),
+    algorithm: hashEnum.Bcrypt,
+  });
   const createdUser = await dbService.create({
     model: UserModel,
-    data: [{ username, email, password: hashedPassword, phone: encryptedPhone, gender, role, DOB }],
+    data: [
+      {
+        username,
+        email,
+        password: hashedPassword,
+        phone: encryptedPhone,
+        gender,
+        role,
+        DOB,
+        confirmEmailOtp: hashedOtp,
+      },
+    ],
+  });
+  emailEvent.emit('confirmEmail', {
+    to: email,
+    otp,
+    firstName: username,
   });
   successResponse({
     res,
@@ -35,8 +58,12 @@ export const signup = async (req, res) => {
 export const login = async (req, res) => {
   const { email, password } = req.body;
 
-  const user = await dbService.findOne({ model: UserModel, filter: { email } });
+  const user = await dbService.findOne({
+    model: UserModel,
+    filter: { email, confirmEmail: { $exists: true } },
+  });
   if (!user) throw NotFoundException({ message: 'User Not Found' });
+
   const isMatch = await compareHash({
     plainText: password,
     cypherText: user.password,
@@ -93,4 +120,28 @@ export const loginWithGmail = async (req, res) => {
     const tokens = await getNewLoginCredentials(newUser);
     successResponse({ res, statusCode: 201, data: { tokens } });
   }
+};
+
+export const confirmEmail = async (req, res) => {
+  const { email, otp } = req.body;
+  const user = await dbService.findOne({
+    model: UserModel,
+    filter: { email, confirmEmail: { $exists: false }, confirmEmailOtp: { $exists: true } },
+  });
+  if (!user) throw BadRequestException({ message: 'Invalid Account' });
+  const isOtpValid = await compareHash({
+    plainText: JSON.stringify(otp),
+    cypherText: user.confirmEmailOtp,
+    algorithm: hashEnum.Bcrypt,
+  });
+  if (!isOtpValid) throw BadRequestException({ message: 'Invalid Otp' });
+  await dbService.updateOne({
+    model: UserModel,
+    filter: { email },
+    update: { confirmEmail: Date.now(), $unset: { confirmEmailOtp: true } },
+  });
+  successResponse({
+    res,
+    message: 'Email Confirmed Successfully',
+  });
 };

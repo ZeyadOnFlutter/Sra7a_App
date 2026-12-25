@@ -47,6 +47,8 @@ const userSchema = new Schema(
       default: providerEnum.SYSTEM,
     },
     confirmEmail: Date,
+    confirmEmailOtp: String,
+    confirmEmailOtpExpiry: Date,
     profilePic: String,
     coverPic: [String],
   },

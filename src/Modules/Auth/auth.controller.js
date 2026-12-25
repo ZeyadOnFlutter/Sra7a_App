@@ -5,6 +5,7 @@ import { roleEnum, tokenTypeEnum } from '../../Utils/Enums/user.enum.js';
 const router = Router();
 router.post('/signup', authService.signup);
 router.post('/login', authService.login);
+router.patch('/confirm-email', authService.confirmEmail);
 router.post(
   '/refresh',
   authentication({ tokenType: tokenTypeEnum.REFRESH }),
