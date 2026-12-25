@@ -14,3 +14,12 @@ emailEvent.on('confirmEmail', async (data) => {
     console.log('Error Sending Confirm Email', err);
   });
 });
+emailEvent.on('forgetPassword', async (data) => {
+  await sendEmail({
+    to: data.to,
+    subject: emailSubject.resetPassword,
+    html: template(data.otp, data.firstName, emailSubject.resetPassword),
+  }).catch((err) => {
+    console.log('Error Sending Forget Password Email', err);
+  });
+});

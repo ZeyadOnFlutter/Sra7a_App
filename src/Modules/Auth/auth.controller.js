@@ -6,6 +6,8 @@ const router = Router();
 router.post('/signup', authService.signup);
 router.post('/login', authService.login);
 router.patch('/confirm-email', authService.confirmEmail);
+router.patch('/forget-password', authService.forgetPassword);
+router.patch('/reset-password', authService.resetPassword);
 router.post(
   '/refresh',
   authentication({ tokenType: tokenTypeEnum.REFRESH }),

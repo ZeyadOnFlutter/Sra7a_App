@@ -145,3 +145,58 @@ export const confirmEmail = async (req, res) => {
     message: 'Email Confirmed Successfully',
   });
 };
+export const forgetPassword = async (req, res) => {
+  const { email } = req.body;
+  const otp = generateOtp();
+  const hashedOtp = await generateHash({
+    plainText: JSON.stringify(otp),
+    algorithm: hashEnum.Bcrypt,
+  });
+  const user = await dbService.findOneAndUpdate({
+    model: UserModel,
+    filter: { email, provider: providerEnum.SYSTEM, confirmEmail: { $exists: true } },
+    update: { forgetPasswordOtp: hashedOtp },
+  });
+  if (!user) throw BadRequestException({ message: 'Invalid Account' });
+  emailEvent.emit('forgetPassword', {
+    to: user.email,
+    firstName: user.firstName,
+    otp,
+  });
+  successResponse({
+    res,
+    message: 'Check Your Email For Forget Password Otp',
+  });
+};
+export const resetPassword = async (req, res) => {
+  const { email, otp, newPassword } = req.body;
+  const user = await dbService.findOne({
+    model: UserModel,
+    filter: {
+      email,
+      provider: providerEnum.SYSTEM,
+      confirmEmail: { $exists: true },
+      forgetPasswordOtp: { $exists: true },
+    },
+  });
+  if (!user) throw BadRequestException({ message: 'Invalid Account' });
+  const isOtpValid = await compareHash({
+    plainText: JSON.stringify(otp),
+    cypherText: user.forgetPasswordOtp,
+    algorithm: hashEnum.Bcrypt,
+  });
+  if (!isOtpValid) throw BadRequestException({ message: 'Invalid Otp' });
+  const hashedPassword = await generateHash({ plainText: newPassword, algorithm: hashEnum.Bcrypt });
+  await dbService.updateOne({
+    model: UserModel,
+    filter: { email },
+    update: {
+      password: hashedPassword,
+      $unset: { forgetPasswordOtp: true },
+    },
+  });
+  successResponse({
+    res,
+    message: 'Password Reset Successfully',
+  });
+};

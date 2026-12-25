@@ -48,6 +48,7 @@ const userSchema = new Schema(
     },
     confirmEmail: Date,
     confirmEmailOtp: String,
+    forgetPasswordOtp: String,
     confirmEmailOtpExpiry: Date,
     profilePic: String,
     coverPic: [String],
