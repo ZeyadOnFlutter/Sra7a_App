@@ -23,3 +23,12 @@ emailEvent.on('forgetPassword', async (data) => {
     console.log('Error Sending Forget Password Email', err);
   });
 });
+emailEvent.on('twoStepVerification', async (data) => {
+  await sendEmail({
+    to: data.to,
+    subject: emailSubject.twoStepVerification,
+    html: template(data.otp, data.firstName, emailSubject.twoStepVerification),
+  }).catch((err) => {
+    console.log('Error Sending Two Step Verification Otp', err);
+  });
+});

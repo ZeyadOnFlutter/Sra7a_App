@@ -65,14 +65,81 @@ export const login = async (req, res) => {
     update: { $unset: { changeCredentialTime: true } },
   });
   if (!user) throw NotFoundException({ message: 'User Not Found' });
-
+  if (user.lockUntil && user.lockUntil > new Date()) {
+    throw BadRequestException({ message: 'Account Locked. Try Again After 5 Minutes' });
+  }
   const isMatch = await compareHash({
     plainText: password,
     cypherText: user.password,
     algorithm: hashEnum.Bcrypt,
   });
-  if (!isMatch) throw NotFoundException({ message: 'Invalid Credentials' });
+  if (!isMatch) {
+    user.failedPasswordAttempts = (user.failedPasswordAttempts || 0) + 1;
+    if (user.failedPasswordAttempts > 5) {
+      user.lockUntil = new Date(Date.now() + 5 * 60 * 1000);
+      user.failedPasswordAttempts = 0;
+      await user.save();
+      throw BadRequestException({ message: 'Account Locked. Try Again After 5 Minutes' });
+    }
+    await user.save();
+    throw NotFoundException({ message: 'Invalid Credentials' });
+  }
+  if (user.failedPasswordAttempts || user.lockUntil) {
+    await dbService.updateOne({
+      model: UserModel,
+      filter: { email },
+      update: { $unset: { failedPasswordAttempts: true, lockUntil: true } },
+    });
+  }
   if (user.phone) user.phone = decrypt(user.phone);
+  if (user.confirmTwoStepVerification) {
+    const otp = generateOtp();
+    const hashedOtp = await generateHash({
+      plainText: JSON.stringify(otp),
+      algorithm: hashEnum.Bcrypt,
+    });
+    await dbService.updateOne({
+      model: UserModel,
+      filter: { email },
+      update: { loginTwoStepVerificationOtp: hashedOtp },
+    });
+    emailEvent.emit('twoStepVerification', {
+      to: user.email,
+      firstName: user.firstName,
+      otp,
+    });
+    return successResponse({
+      res,
+      message: 'Check Your Email For Otp',
+    });
+  }
+  const tokens = await getNewLoginCredentials(user);
+  successResponse({
+    res,
+    data: { tokens },
+  });
+};
+export const loginConfirmation = async (req, res) => {
+  const { otp, email } = req.body;
+  const user = await dbService.findOne({
+    model: UserModel,
+    filter: { email, loginTwoStepVerificationOtp: { $exists: true } },
+  });
+  if (!user) throw NotFoundException({ message: 'User Not Found' });
+  const isOtpValid = await compareHash({
+    plainText: JSON.stringify(otp),
+    cypherText: user.loginTwoStepVerificationOtp,
+    algorithm: hashEnum.Bcrypt,
+  });
+  if (!isOtpValid) throw BadRequestException({ message: 'Otp Invalid' });
+  await dbService.updateOne({
+    model: UserModel,
+    filter: { email },
+    update: {
+      confirmloginTwoStepVerification: Date.now(),
+      $unset: { loginTwoStepVerificationOtp: true },
+    },
+  });
   const tokens = await getNewLoginCredentials(user);
   successResponse({
     res,
@@ -104,7 +171,7 @@ export const loginWithGmail = async (req, res) => {
   if (user) {
     if (user.provider === providerEnum.GOOGLE) {
       const tokens = await getNewLoginCredentials(user);
-      successResponse({ res, data: { tokens } });
+      return successResponse({ res, data: { tokens } });
     }
   } else {
     const newUser = await dbService.create({
@@ -236,4 +303,43 @@ export const logout = async (req, res) => {
     statusCode: status,
     message: 'Logged Out Successfully',
   });
+};
+export const twoStepVerification = async (req, res) => {
+  const otp = generateOtp();
+  const hashedOtp = await generateHash({
+    plainText: JSON.stringify(otp),
+    algorithm: hashEnum.Bcrypt,
+  });
+  const existedUser = await dbService.findOneAndUpdate({
+    model: UserModel,
+    filter: { email: req.user.email },
+    update: { twoStepVerificationOtp: hashedOtp },
+  });
+  if (!existedUser) throw NotFoundException({ message: 'User Not Found' });
+  emailEvent.emit('twoStepVerification', {
+    to: existedUser.email,
+    firstName: existedUser.firstName,
+    otp,
+  });
+  successResponse({ res, message: 'Two Step Otp Sent Successfully' });
+};
+export const verifyTwoStepVerification = async (req, res) => {
+  const { otp } = req.body;
+  const user = await dbService.findOne({
+    model: UserModel,
+    filter: { email: req.user.email, twoStepVerificationOtp: { $exists: true } },
+  });
+  if (!user) throw NotFoundException({ message: 'User Not Found' });
+  const isOtpValid = await compareHash({
+    plainText: JSON.stringify(otp),
+    cypherText: user.twoStepVerificationOtp,
+    algorithm: hashEnum.Bcrypt,
+  });
+  if (!isOtpValid) throw BadRequestException({ message: 'Otp Invalid' });
+  await dbService.updateOne({
+    model: UserModel,
+    filter: { email: user.email },
+    update: { confirmTwoStepVerification: Date.now(), $unset: { twoStepVerificationOtp: true } },
+  });
+  successResponse({ res, message: 'Two Step Verified Successfully' });
 };
