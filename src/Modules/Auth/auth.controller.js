@@ -8,11 +8,17 @@ router.post('/login', authService.login);
 router.patch('/confirm-email', authService.confirmEmail);
 router.patch('/forget-password', authService.forgetPassword);
 router.patch('/reset-password', authService.resetPassword);
+router.post('/social-login', authService.loginWithGmail);
 router.post(
   '/refresh',
   authentication({ tokenType: tokenTypeEnum.REFRESH }),
   authorization({ accessRoles: [roleEnum.ADMIN, roleEnum.USER] }),
   authService.refreshToken
 );
-router.post('/social-login', authService.loginWithGmail);
+router.post(
+  '/logout',
+  authentication({ tokenType: tokenTypeEnum.ACCESS }),
+  authorization({ accessRoles: [roleEnum.ADMIN, roleEnum.USER] }),
+  authService.logout
+);
 export default router;

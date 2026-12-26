@@ -1,9 +1,10 @@
 import { CLIENT_ID } from '../../../Config/config.service.js';
 import * as dbService from '../../DB/database.repository.js';
+import TokenModel from '../../DB/Models/token.model.js';
 import UserModel from '../../DB/Models/user.mode.js';
 import generateOtp from '../../Utils/Email/otp.js';
 import { hashEnum } from '../../Utils/Enums/security.enum.js';
-import { providerEnum } from '../../Utils/Enums/user.enum.js';
+import { logoutTypeEnum, providerEnum } from '../../Utils/Enums/user.enum.js';
 import { emailEvent } from '../../Utils/Events/email.event.js';
 import {
   BadRequestException,
@@ -58,9 +59,10 @@ export const signup = async (req, res) => {
 export const login = async (req, res) => {
   const { email, password } = req.body;
 
-  const user = await dbService.findOne({
+  const user = await dbService.findOneAndUpdate({
     model: UserModel,
     filter: { email, confirmEmail: { $exists: true } },
+    update: { $unset: { changeCredentialTime: true } },
   });
   if (!user) throw NotFoundException({ message: 'User Not Found' });
 
@@ -198,5 +200,40 @@ export const resetPassword = async (req, res) => {
   successResponse({
     res,
     message: 'Password Reset Successfully',
+  });
+};
+export const logout = async (req, res) => {
+  const { flag } = req.query;
+  let status = 200;
+  switch (flag) {
+    case logoutTypeEnum.Logout:
+      await dbService.create({
+        model: TokenModel,
+        data: [
+          {
+            jti: req.decoded.jti,
+            userId: req.user._id,
+            expiresIn: new Date(req.decoded.exp * 1000), // Convert exp to milliseconds
+          },
+        ],
+      });
+      status = 201;
+      break;
+    case logoutTypeEnum.LogoutFromAll:
+      await dbService.updateOne({
+        model: UserModel,
+        filter: { _id: req.user._id },
+        update: { changeCredentialTime: Date.now() },
+      });
+      status = 200;
+      break;
+    default:
+      status = 400;
+      throw BadRequestException({ message: 'Invalid Flag' });
+  }
+  successResponse({
+    res,
+    statusCode: status,
+    message: 'Logged Out Successfully',
   });
 };

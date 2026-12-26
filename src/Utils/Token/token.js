@@ -9,9 +9,10 @@ import {
   JWT_ADMIN_SECRET_REFRESH,
 } from '../../../Config/config.service.js';
 import { BadRequestException } from '../Response/error.response.js';
-import { findById } from '../../DB/database.repository.js';
+import { findById, findOne } from '../../DB/database.repository.js';
 import UserModel from '../../DB/Models/user.mode.js';
-
+import { v4 as uuidv4 } from 'uuid';
+import TokenModel from '../../DB/Models/token.model.js';
 export const generateToken = ({ payload, secretKey, options }) => {
   return jwt.sign(payload, secretKey, options);
 };
@@ -51,16 +52,16 @@ export const getNewLoginCredentials = async (user) => {
   });
 
   console.log(signature);
-
+  const jwtid = uuidv4();
   const accessToken = await generateToken({
     payload: { id: user._id },
     secretKey: signature.accessSignature,
-    options: { expiresIn: JWT_EXPIRES_IN_ACCESS },
+    options: { expiresIn: JWT_EXPIRES_IN_ACCESS, jwtid },
   });
   const refreshToken = await generateToken({
     payload: { id: user._id },
     secretKey: signature.refreshSignature,
-    options: { expiresIn: JWT_EXPIRES_IN_REFRESH },
+    options: { expiresIn: JWT_EXPIRES_IN_REFRESH, jwtid },
   });
   return {
     accessToken,
@@ -82,9 +83,12 @@ export const decodedToken = async ({ authorization, tokenType = tokenTypeEnum.AC
     secretKey:
       tokenType === tokenTypeEnum.ACCESS ? signature.accessSignature : signature.refreshSignature,
   });
+  const isRevoked = await findOne({ model: TokenModel, filter: { jti: decoded.jti } });
+  if (isRevoked) throw BadRequestException({ message: 'Token Revoked' });
   const user = await findById({ model: UserModel, id: decoded.id });
   if (!user) throw BadRequestException({ message: 'User Not Registred' });
-
+  if ((user.changeCredentialTime?.getTime() ?? 0) > decoded.iat * 1000)
+    throw BadRequestException({ message: 'Token Expired' });
   return {
     user,
     decoded,

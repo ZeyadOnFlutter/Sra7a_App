@@ -19,3 +19,7 @@ export const tokenTypeEnum = {
   ACCESS: 0,
   REFRESH: 1,
 };
+export const logoutTypeEnum = {
+  LogoutFromAll: 'LogoutFromAll',
+  Logout: 'Logout',
+};
