@@ -4,6 +4,7 @@ import { sendEmail } from './Utils/Email/nodemailer.email.js';
 import { BadRequestException, globalErrorHandler } from './Utils/Response/error.response.js';
 import successResponse from './Utils/Response/success.response.js';
 import cors from 'cors';
+import path from 'node:path';
 const bootstrap = async (app, express) => {
   app.use(express.json(), cors());
 
@@ -16,7 +17,7 @@ const bootstrap = async (app, express) => {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/message', messageRouter);
   app.use('/api/v1/user', userRouter);
-
+  app.use('/Uploads', express.static(path.resolve('./src/Uploads')));
   app.all('/*dummy', (req, res) => {
     throw BadRequestException({ message: 'Not Found Handler!' });
   });
