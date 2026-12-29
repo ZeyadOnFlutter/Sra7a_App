@@ -2,7 +2,11 @@ import { Router } from 'express';
 import { authentication, authorization } from '../../MIddlewares/auth.middleware.js';
 import * as userService from './user.service.js';
 import { roleEnum, tokenTypeEnum } from '../../Utils/Enums/user.enum.js';
-import { fileValidation, localFileUpload } from '../../Utils/Multer/local.multer.js';
+import {
+  fileValidation,
+  localFileUpload,
+  validationMagicNumber,
+} from '../../Utils/Multer/local.multer.js';
 
 const router = Router();
 
@@ -30,6 +34,7 @@ router.patch(
     customPath: 'User',
     validation: fileValidation.documents,
   }).array('attachments', 10),
+  validationMagicNumber(fileValidation.documents),
   userService.uploadCoverPicture
 );
 export default router;
